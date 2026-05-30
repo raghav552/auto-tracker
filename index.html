@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Campus Auto Detection System</title>
+
+<!-- Leaflet Map -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Google Fonts -->
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+
+<!-- Firebase SDK (v9 compat) -->
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+
+<style>
+/* ─── RESET & TOKENS ─────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg-base:      #0d1117;
+  --bg-card:      #161b22;
+  --bg-card2:     #1c2333;
+  --bg-input:     #21262d;
+  --border:       #30363d;
+  --border-light: #3d444d;
+  --text-primary: #e6edf3;
+  --text-muted:   #7d8590;
+  --text-dim:     #484f58;
+  --accent-cyan:  #00d8e8;
+  --accent-green: #3fb950;
+  --accent-orange:#f0883e;
+  --accent-red:   #f85149;
+  --accent-purple:#8b5cf6;
+  --accent-blue:  #58a6ff;
+  --font-main:    'Space Grotesk', sans-serif;
+  --font-mono:    'JetBrains Mono', monospace;
+  --radius-sm:    6px;
+  --radius-md:    10px;
+  --radius-lg:    14px;
+  --radius-xl:    18px;
+  --shadow:       0 1px 3px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.2);
+}
+
+body {
+  font-family: var(--font-main);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ─── HEADER ─────────────────────────────────────────── */
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 28px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 100;
+}
+.header-left { display: flex; align-items: center; gap: 14px; }
+.logo-box {
+  width: 46px; height: 46px;
+  background: linear-gradient(135deg, #00b4d8, #0077b6);
+  border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px;
+  box-shadow: 0 0 16px rgba(0,184,216,.35);
+  animation: pulse-logo 3s ease-in-out infinite;
+}
+@keyframes pulse-logo {
+  0%,100%{ box-shadow:0 0 16px rgba(0,184,216,.35); }
+  50%    { box-shadow:0 0 28px rgba(0,184,216,.6); }
+}
+.header-title { font-size: 20px; font-weight: 700; }
+.header-title span { color: var(--accent-cyan); }
+.header-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+/* Connection status badge */
+#conn-badge {
+  display: flex; align-items: center; gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-light);
+  font-size: 13px; font-weight: 500;
+  background: var(--bg-card2);
+  transition: all .4s ease;
+}
+#conn-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent-red);
+  transition: background .4s;
+}
+#conn-badge.online { border-color: var(--accent-green); color: var(--accent-green); }
+#conn-badge.online #conn-dot {
+  background: var(--accent-green);
+  box-shadow: 0 0 8px var(--accent-green);
+  animation: blink-dot 2s ease-in-out infinite;
+}
+@keyframes blink-dot {
+  0%,100%{ opacity:1; } 50%{ opacity:.4; }
+}
+
+/* ─── MAIN LAYOUT ────────────────────────────────────── */
+main { padding: 20px 28px; display: grid; gap: 20px; }
+
+/* ─── STAT CARDS ROW ─────────────────────────────────── */
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+.stat-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  display: flex; align-items: center; gap: 16px;
+  position: relative; overflow: hidden;
+  transition: border-color .3s, transform .2s;
+}
+.stat-card:hover { border-color: var(--border-light); transform: translateY(-1px); }
+.stat-card::before {
+  content:''; position:absolute; inset:0;
+  background: linear-gradient(135deg, transparent 60%, rgba(255,255,255,.02));
+  pointer-events: none;
+}
+.stat-icon {
+  width: 52px; height: 52px; border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 26px; flex-shrink: 0;
+}
+.stat-icon.blue   { background: rgba(0,216,232,.12); }
+.stat-icon.green  { background: rgba(63,185,80,.12); }
+.stat-icon.orange { background: rgba(240,136,62,.12); }
+.stat-icon.purple { background: rgba(139,92,246,.12); }
+.stat-info { flex: 1; }
+.stat-value {
+  font-size: 32px; font-weight: 700; line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transition: color .4s;
+}
+.stat-value.live { color: var(--accent-cyan); }
+.stat-label { font-size: 13px; font-weight: 500; color: var(--text-primary); margin-top: 4px; }
+.stat-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; display: flex; align-items: center; gap: 4px; }
+.live-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent-green);
+  animation: blink-dot 2s infinite;
+  display: inline-block;
+}
+
+/* ─── CONTENT GRID ───────────────────────────────────── */
+.content-grid {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  gap: 20px;
+  align-items: start;
+}
+
+/* ─── MAP SECTION ────────────────────────────────────── */
+.map-section {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.section-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.section-title { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; }
+.badge-live {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 12px; border-radius: 999px;
+  background: rgba(0,216,232,.12);
+  border: 1px solid rgba(0,216,232,.3);
+  color: var(--accent-cyan); font-size: 12px; font-weight: 500;
+}
+
+#map {
+  height: 360px;
+  background: #0d1520;
+}
+
+/* Map empty state */
+#map-empty {
+  height: 360px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #0d1520; gap: 10px;
+}
+#map-empty .empty-icon { font-size: 48px; opacity: .5; }
+#map-empty p { color: var(--text-muted); font-size: 14px; }
+#map-empty span { color: var(--text-dim); font-size: 12px; }
+
+/* Feature cards under map */
+.feature-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 1px;
+  background: var(--border); border-top: 1px solid var(--border);
+}
+.feature-item {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 16px 20px;
+  background: var(--bg-card);
+  cursor: pointer;
+  transition: background .2s;
+}
+.feature-item:hover { background: var(--bg-card2); }
+.feature-icon {
+  width: 36px; height: 36px; border-radius: var(--radius-sm);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px; flex-shrink: 0;
+}
+.feature-icon.green  { background: rgba(63,185,80,.15); }
+.feature-icon.blue   { background: rgba(88,166,255,.15); }
+.feature-icon.yellow { background: rgba(240,136,62,.15); }
+.feature-icon.purple { background: rgba(139,92,246,.15); }
+.feature-text h4 { font-size: 13px; font-weight: 600; }
+.feature-text p  { font-size: 11px; color: var(--text-muted); margin-top: 3px; line-height: 1.4; }
+
+/* ─── RIGHT SIDEBAR ──────────────────────────────────── */
+.sidebar { display: flex; flex-direction: column; gap: 16px; }
+
+.panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.panel-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.panel-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.count-badge {
+  padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  background: rgba(0,216,232,.15); color: var(--accent-cyan);
+  border: 1px solid rgba(0,216,232,.25);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Detected autos list */
+#autos-list { min-height: 120px; }
+.auto-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  animation: slide-in .3s ease;
+}
+@keyframes slide-in {
+  from { opacity:0; transform:translateY(-6px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+.auto-item:last-child { border-bottom: none; }
+.auto-avatar {
+  width: 36px; height: 36px; border-radius: var(--radius-sm);
+  background: rgba(0,216,232,.12); border: 1px solid rgba(0,216,232,.25);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px; flex-shrink: 0;
+}
+.auto-info { flex: 1; }
+.auto-id { font-size: 13px; font-weight: 600; font-family: var(--font-mono); }
+.auto-driver { font-size: 11px; color: var(--text-muted); }
+.auto-meta { text-align: right; }
+.auto-speed {
+  font-size: 13px; font-weight: 600; color: var(--accent-cyan);
+  font-variant-numeric: tabular-nums;
+}
+.auto-status {
+  font-size: 10px; margin-top: 2px; display: flex; align-items: center; gap: 3px;
+  justify-content: flex-end; color: var(--accent-green);
+}
+
+/* Empty state for panels */
+.empty-state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 32px 20px; gap: 8px;
+}
+.empty-state .eicon { font-size: 36px; opacity: .4; }
+.empty-state p { font-size: 13px; color: var(--text-muted); }
+.empty-state span { font-size: 11px; color: var(--text-dim); }
+
+/* Alerts list */
+#alerts-list { min-height: 80px; }
+.alert-item {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 12px 18px; border-bottom: 1px solid var(--border);
+  animation: slide-in .3s ease;
+}
+.alert-item:last-child { border-bottom: none; }
+.alert-dot { width:8px; height:8px; border-radius:50%; margin-top:4px; flex-shrink:0; }
+.alert-dot.enter  { background:var(--accent-green); box-shadow:0 0 6px var(--accent-green); }
+.alert-dot.exit   { background:var(--accent-orange); box-shadow:0 0 6px var(--accent-orange); }
+.alert-dot.speed  { background:var(--accent-red); box-shadow:0 0 6px var(--accent-red); }
+.alert-msg  { font-size: 12px; }
+.alert-time { font-size: 10px; color: var(--text-muted); margin-top: 2px; font-family: var(--font-mono); }
+
+/* ─── DRIVER REGISTRATION ────────────────────────────── */
+.registration {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px 28px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 24px; align-items: center;
+}
+.reg-header h3 { font-size: 16px; font-weight: 600; }
+.reg-header p  { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+.reg-form { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 12px; align-items: end; }
+
+.form-group { display: flex; flex-direction: column; gap: 6px; }
+.form-group label { font-size: 11px; color: var(--text-muted); font-weight: 500; letter-spacing: .05em; text-transform: uppercase; }
+.form-group input {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: var(--font-main);
+  font-size: 13px; padding: 10px 14px;
+  outline: none; transition: border-color .2s, box-shadow .2s;
+}
+.form-group input:focus {
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 0 3px rgba(0,216,232,.1);
+}
+.form-group input::placeholder { color: var(--text-dim); }
+
+#go-live-btn {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 22px; border-radius: var(--radius-sm);
+  background: var(--accent-green);
+  color: #000; font-weight: 700; font-size: 13px;
+  border: none; cursor: pointer; white-space: nowrap;
+  transition: all .2s; font-family: var(--font-main);
+}
+#go-live-btn:hover { background: #4fc761; transform: translateY(-1px); }
+#go-live-btn:active { transform: scale(.98); }
+#go-live-btn.tracking {
+  background: var(--accent-red);
+  color: #fff;
+}
+#go-live-btn .btn-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: rgba(0,0,0,.5);
+  animation: blink-dot 1.5s infinite;
+}
+
+/* ─── FOOTER ─────────────────────────────────────────── */
+footer {
+  text-align: center; padding: 20px 28px;
+  border-top: 1px solid var(--border);
+  font-size: 11px; color: var(--text-dim);
+  line-height: 1.8;
+}
+footer a { color: var(--text-muted); text-decoration: none; }
+footer a:hover { color: var(--accent-cyan); }
+
+/* ─── LEAFLET DARK OVERRIDE ──────────────────────────── */
+.leaflet-container { background: #0d1520 !important; }
+.leaflet-tile-pane { filter: brightness(.7) saturate(.6) hue-rotate(180deg); }
+.leaflet-popup-content-wrapper {
+  background: var(--bg-card2) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--shadow) !important;
+  border-radius: var(--radius-md) !important;
+}
+.leaflet-popup-tip { background: var(--bg-card2) !important; }
+.leaflet-popup-content { font-family: var(--font-main) !important; font-size: 12px !important; }
+
+/* ─── RESPONSIVE ─────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .stats-row { grid-template-columns: repeat(2, 1fr); }
+  .content-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  main { padding: 14px; }
+  .stats-row { grid-template-columns: 1fr 1fr; }
+  .reg-form { grid-template-columns: 1fr; }
+  .registration { grid-template-columns: 1fr; }
+}
+
+/* ─── SPEED INDICATOR ────────────────────────────────── */
+.speed-bar-wrap {
+  padding: 0 18px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.speed-bar-label { font-size: 10px; color: var(--text-muted); margin-bottom: 4px; display:flex;justify-content:space-between; }
+.speed-bar-track {
+  height: 4px; background: var(--bg-input); border-radius: 999px; overflow: hidden;
+}
+.speed-bar-fill {
+  height: 100%; border-radius: 999px; width: 0%;
+  background: linear-gradient(90deg, var(--accent-green), var(--accent-cyan));
+  transition: width .6s ease, background .4s;
+}
+.speed-bar-fill.warn { background: linear-gradient(90deg, var(--accent-orange), var(--accent-red)); }
+
+/* ─── TOAST ──────────────────────────────────────────── */
+#toast {
+  position: fixed; bottom: 24px; right: 24px;
+  background: var(--bg-card2); border: 1px solid var(--border-light);
+  border-radius: var(--radius-md); padding: 12px 18px;
+  font-size: 13px; z-index: 9999; max-width: 300px;
+  transform: translateY(80px); opacity: 0;
+  transition: all .3s ease;
+  display: flex; align-items: center; gap: 10px;
+}
+#toast.show { transform: translateY(0); opacity: 1; }
+#toast .toast-icon { font-size: 18px; }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="header-left">
+    <div class="logo-box">📡</div>
+    <div>
+      <div class="header-title">Campus Auto <span>Detection System</span></div>
+      <div class="header-sub">Real-time detection and tracking of running autos inside the campus</div>
+    </div>
+  </div>
+  <div id="conn-badge">
+    <div id="conn-dot"></div>
+    <span id="conn-text">Offline</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- STAT CARDS -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-icon blue">🚗</div>
+      <div class="stat-info">
+        <div class="stat-value" id="total-autos">0</div>
+        <div class="stat-label">Total Autos</div>
+        <div class="stat-sub">Live vehicles only</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon green">🎯</div>
+      <div class="stat-info">
+        <div class="stat-value live" id="running-autos">0</div>
+        <div class="stat-label">Currently Running</div>
+        <div class="stat-sub"><span class="live-dot"></span> Live Tracking</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon orange">🛺</div>
+      <div class="stat-info">
+        <div class="stat-value" id="trips-today">0</div>
+        <div class="stat-label">Trips Today</div>
+        <div class="stat-sub" id="trips-compare">Initializing...</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon purple">⚡</div>
+      <div class="stat-info">
+        <div class="stat-value" id="avg-speed">0 <span style="font-size:16px;font-weight:400;color:var(--text-muted)">km/h</span></div>
+        <div class="stat-label">Average Speed</div>
+        <div class="stat-sub">Campus limit: 25 km/h</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONTENT GRID -->
+  <div class="content-grid">
+
+    <!-- MAP SECTION -->
+    <div class="map-section">
+      <div class="section-header">
+        <div class="section-title">🗺️ Live Campus Map</div>
+        <div class="badge-live" id="map-status-badge">
+          <span class="live-dot"></span> Real-time Detection Active
+        </div>
+      </div>
+
+      <!-- Map + empty state toggle -->
+      <div id="map-empty">
+        <div class="empty-icon">🗺️</div>
+        <p>No vehicles detected</p>
+        <span>Waiting for drivers to go live</span>
+      </div>
+      <div id="map" style="display:none;"></div>
+
+      <!-- Speed bar for fleet average -->
+      <div class="speed-bar-wrap">
+        <div class="speed-bar-label">
+          <span>Fleet avg speed</span>
+          <span id="speed-bar-val">0 km/h</span>
+        </div>
+        <div class="speed-bar-track">
+          <div class="speed-bar-fill" id="speed-bar-fill"></div>
+        </div>
+      </div>
+
+      <!-- Feature grid -->
+      <div class="feature-grid">
+        <div class="feature-item">
+          <div class="feature-icon green">👁️</div>
+          <div class="feature-text">
+            <h4>Real-time Detection</h4>
+            <p>Detect running autos in real-time within the campus</p>
+          </div>
+        </div>
+        <div class="feature-item">
+          <div class="feature-icon blue">📍</div>
+          <div class="feature-text">
+            <h4>Live Tracking</h4>
+            <p>Track the live location of autos on the campus map</p>
+          </div>
+        </div>
+        <div class="feature-item">
+          <div class="feature-icon yellow">🔔</div>
+          <div class="feature-text">
+            <h4>Instant Alerts</h4>
+            <p>Get notified when an auto enters or exits the campus</p>
+          </div>
+        </div>
+        <div class="feature-item">
+          <div class="feature-icon purple">📊</div>
+          <div class="feature-text">
+            <h4>Dashboard &amp; Reports</h4>
+            <p>View analytics and reports for better monitoring</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+
+      <!-- Detected Autos Panel -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">🚐 Detected Autos</div>
+          <div class="count-badge" id="active-count">0 Active</div>
+        </div>
+        <div id="autos-list">
+          <div class="empty-state">
+            <div class="eicon">🚛</div>
+            <p>No active autos detected</p>
+            <span>Waiting for drivers to go live</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Instant Alerts Panel -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">🔔 Instant Alerts</div>
+          <span style="font-size:18px; cursor:pointer" title="Clear alerts" onclick="clearAlerts()">🔔</span>
+        </div>
+        <div id="alerts-list">
+          <div class="empty-state">
+            <div class="eicon">🔕</div>
+            <p>No active alerts</p>
+            <span>Alerts will appear when drivers go live</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- DRIVER REGISTRATION -->
+  <div class="registration">
+    <div class="reg-header">
+      <h3>👤 Driver Registration</h3>
+      <p>Register your auto to appear on the detection system</p>
+    </div>
+    <div class="reg-form">
+      <div class="form-group">
+        <label>Auto ID</label>
+        <input type="text" id="inp-autoid" placeholder="#A4245" maxlength="10"/>
+      </div>
+      <div class="form-group">
+        <label>Driver Name</label>
+        <input type="text" id="inp-name" placeholder="Enter your name"/>
+      </div>
+      <div class="form-group">
+        <label>Phone Number</label>
+        <input type="tel" id="inp-phone" placeholder="Enter phone number" maxlength="13"/>
+      </div>
+      <button id="go-live-btn" onclick="toggleLive()">
+        <div class="btn-dot"></div>
+        GO LIVE – Start Detection
+      </button>
+    </div>
+  </div>
+
+</main>
+
+<!-- FOOTER -->
+<footer>
+  <p>© 2024 Campus Auto Detection System | Barkatullah University, Bhopal</p>
+  <p>
+    <a href="#">Real-time Detection</a> |
+    <a href="#">Live Tracking</a> |
+    <a href="#">Instant Alerts</a>
+  </p>
+</footer>
+
+<!-- TOAST -->
+<div id="toast">
+  <span class="toast-icon" id="toast-icon">✅</span>
+  <span id="toast-msg">Connected</span>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     JAVASCRIPT — FULL FIREBASE REAL-TIME BACKEND
+     ═══════════════════════════════════════════════════ -->
+<script>
+/* ─────────────────────────────────────────────────────
+   FIREBASE CONFIG
+   Replace these placeholders with your Firebase project config.
+   Get the values from: Firebase Console → Project Settings → General
+   ───────────────────────────────────────────────────── */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCBfhqBbSYir-va2rLdleR54W71RvsRDyE",
+  authDomain: "campus-live-tracking.firebaseapp.com",
+  projectId: "campus-live-tracking",
+  storageBucket: "campus-live-tracking.firebasestorage.app",
+  messagingSenderId: "153757863860",
+  appId: "1:153757863860:web:f2c9c80daf38859fc1ace1"
+};
+
+/* ─────────────────────────────────────────────────────
+   CAMPUS CONFIG — set to your campus centre coordinates
+   ───────────────────────────────────────────────────── */
+const CAMPUS = {
+  lat: 23.202519,
+  lng: 77.456175,
+  zoom: 16,
+  speedLimit: 25   // km/h
+};
+
+/* ─────────────────────────────────────────────────────
+   APP STATE
+   ───────────────────────────────────────────────────── */
+const state = {
+  isLive: false,
+  currentVehicleId: null,
+  watchId: null,
+  map: null,
+  markers: {},          // vehicleId → leaflet marker
+  markerData: {},       // vehicleId → { lat, lng }
+  vehicles: {},         // vehicleId → vehicle data
+  locations: {},        // vehicleId → location data
+  speedReadings: {},    // vehicleId → current speed
+  tripStartTime: null,
+  activeTrips: 0,
+  totalTrips: 0,
+  unsubscribers: [],    // Firestore listeners to clean up
+  firebaseReady: false,
+  alerts: [],
+};
+
+/* ─────────────────────────────────────────────────────
+   FIREBASE INIT
+   ───────────────────────────────────────────────────── */
+let db = null;
+
+function initFirebase() {
+  try {
+    if (FIREBASE_CONFIG.apiKey === "YOUR_API_KEY") {
+      // Demo mode — simulate data locally
+      console.warn("Firebase not configured. Running in DEMO mode.");
+      runDemoMode();
+      return;
+    }
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db = firebase.firestore();
+    state.firebaseReady = true;
+    setOnline(true);
+    startListeners();
+  } catch (e) {
+    console.error("Firebase init failed:", e);
+    runDemoMode();
+  }
+}
+
+/* ─────────────────────────────────────────────────────
+   FIRESTORE REAL-TIME LISTENERS
+   ───────────────────────────────────────────────────── */
+function startListeners() {
+  /* 1. Total registered vehicles */
+  const unsub1 = db.collection("vehicles")
+    .onSnapshot(snap => {
+      document.getElementById("total-autos").textContent = snap.size;
+      snap.docs.forEach(doc => {
+        state.vehicles[doc.id] = doc.data();
+      });
+    }, err => console.error("vehicles listener:", err));
+
+  /* 2. Currently running autos (status == "running") */
+  const unsub2 = db.collection("vehicles")
+    .where("status", "==", "running")
+    .onSnapshot(snap => {
+      const count = snap.size;
+      document.getElementById("running-autos").textContent = count;
+      document.getElementById("active-count").textContent = count + " Active";
+      updateDetectedList();
+    });
+
+  /* 3. Trips today */
+  const today = new Date().toISOString().split("T")[0];
+  const unsub3 = db.collection("trips")
+    .where("date", "==", today)
+    .onSnapshot(snap => {
+      const total = snap.size;
+      const prev = state.totalTrips;
+      state.totalTrips = total;
+      document.getElementById("trips-today").textContent = total;
+      if (total > prev && prev > 0) {
+        const pct = ((total - prev) / Math.max(prev, 1) * 100).toFixed(0);
+        document.getElementById("trips-compare").textContent = `↑ ${pct}% from yesterday`;
+      } else {
+        document.getElementById("trips-compare").textContent = "Updated live";
+      }
+    });
+
+  /* 4. All live locations (for map + speed) */
+  const unsub4 = db.collection("locations")
+    .onSnapshot(snap => {
+      snap.docChanges().forEach(change => {
+        const id = change.doc.id;
+        if (change.type === "removed") {
+          removeMarker(id);
+          delete state.speedReadings[id];
+        } else {
+          const data = change.doc.data();
+          if (data.current) {
+            state.locations[id] = data.current;
+            state.speedReadings[id] = data.current.speed || 0;
+            updateMarker(id, data.current);
+          }
+        }
+      });
+      recalcAverageSpeed();
+    });
+
+  state.unsubscribers = [unsub1, unsub2, unsub3, unsub4];
+}
+
+function stopListeners() {
+  state.unsubscribers.forEach(fn => fn && fn());
+  state.unsubscribers = [];
+}
+
+/* ─────────────────────────────────────────────────────
+   AVERAGE SPEED — rolling across all running vehicles
+   ───────────────────────────────────────────────────── */
+function recalcAverageSpeed() {
+  const speeds = Object.values(state.speedReadings).filter(s => s > 0);
+  const avg = speeds.length
+    ? (speeds.reduce((a, b) => a + b, 0) / speeds.length)
+    : 0;
+  const rounded = avg.toFixed(1);
+
+  document.getElementById("avg-speed").innerHTML =
+    `${rounded} <span style="font-size:16px;font-weight:400;color:var(--text-muted)">km/h</span>`;
+
+  // Speed bar (max 40 km/h = 100%)
+  const pct = Math.min((avg / 40) * 100, 100);
+  const bar = document.getElementById("speed-bar-fill");
+  const label = document.getElementById("speed-bar-val");
+  bar.style.width = pct + "%";
+  bar.classList.toggle("warn", avg > CAMPUS.speedLimit);
+  label.textContent = rounded + " km/h";
+}
+
+/* ─────────────────────────────────────────────────────
+   MAP — Leaflet with smooth animated markers
+   ───────────────────────────────────────────────────── */
+function initMap() {
+  if (state.map) return;
+  document.getElementById("map-empty").style.display = "none";
+  document.getElementById("map").style.display = "block";
+
+  state.map = L.map("map", { zoomControl: true, attributionControl: false })
+    .setView([CAMPUS.lat, CAMPUS.lng], CAMPUS.zoom);
+
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(state.map);
+}
+
+function createAutoIcon(vehicleId, speed) {
+  const overSpeed = speed > CAMPUS.speedLimit;
+  const color = overSpeed ? "#f85149" : "#00d8e8";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40">
+    <ellipse cx="16" cy="36" rx="8" ry="3" fill="rgba(0,0,0,.3)"/>
+    <circle cx="16" cy="16" r="14" fill="${color}" fill-opacity=".2" stroke="${color}" stroke-width="1.5"/>
+    <circle cx="16" cy="16" r="8" fill="${color}"/>
+    <text x="16" y="20" text-anchor="middle" font-size="9" fill="#000" font-weight="700">🛺</text>
+  </svg>`;
+  return L.divIcon({
+    html: svg, className: "", iconSize: [32, 40], iconAnchor: [16, 36],
+    popupAnchor: [0, -36]
+  });
+}
+
+function buildPopupHtml(id, d) {
+  const v = state.vehicles[id] || {};
+  return `
+    <div style="font-family:var(--font-main);min-width:160px">
+      <div style="font-weight:700;font-size:13px;margin-bottom:6px">🛺 ${id}</div>
+      <div style="font-size:11px;color:#7d8590;margin-bottom:2px">Driver: ${v.driverName || "—"}</div>
+      <div style="font-size:11px;color:#7d8590;margin-bottom:6px">Phone: ${v.phone || "—"}</div>
+      <div style="font-size:13px;font-weight:700;color:#00d8e8">${(d.speed || 0).toFixed(1)} km/h</div>
+      <div style="font-size:10px;color:#484f58;margin-top:2px">
+        ${d.lat?.toFixed(5)}, ${d.lng?.toFixed(5)}
+      </div>
+    </div>`;
+}
+
+/* Smooth marker animation using linear interpolation */
+function animateMarker(marker, newLat, newLng, steps = 20) {
+  const start = marker.getLatLng();
+  let step = 0;
+  if (marker._animInterval) clearInterval(marker._animInterval);
+  marker._animInterval = setInterval(() => {
+    step++;
+    const t = step / steps;
+    marker.setLatLng([
+      start.lat + (newLat - start.lat) * t,
+      start.lng + (newLng - start.lng) * t,
+    ]);
+    if (step >= steps) {
+      clearInterval(marker._animInterval);
+      marker._animInterval = null;
+    }
+  }, 50);
+}
+
+function updateMarker(vehicleId, locData) {
+  const { lat, lng, speed } = locData;
+  if (!lat || !lng) return;
+
+  initMap(); // show map if hidden
+
+  if (state.markers[vehicleId]) {
+    const m = state.markers[vehicleId];
+    animateMarker(m, lat, lng);
+    m.setIcon(createAutoIcon(vehicleId, speed));
+    m.setPopupContent(buildPopupHtml(vehicleId, locData));
+  } else {
+    const marker = L.marker([lat, lng], {
+      icon: createAutoIcon(vehicleId, speed)
+    }).addTo(state.map)
+      .bindPopup(buildPopupHtml(vehicleId, locData));
+    state.markers[vehicleId] = marker;
+    addAlert("enter", `Auto ${vehicleId} entered campus`);
+  }
+
+  state.markerData[vehicleId] = { lat, lng };
+
+  // Speed alert
+  if (speed > CAMPUS.speedLimit) {
+    addAlert("speed", `${vehicleId} exceeded ${CAMPUS.speedLimit} km/h (${speed.toFixed(1)} km/h)`);
+  }
+
+  updateDetectedList();
+}
+
+function removeMarker(vehicleId) {
+  if (state.markers[vehicleId]) {
+    state.markers[vehicleId].remove();
+    delete state.markers[vehicleId];
+    delete state.markerData[vehicleId];
+    addAlert("exit", `Auto ${vehicleId} went offline`);
+  }
+  updateDetectedList();
+  if (Object.keys(state.markers).length === 0) {
+    document.getElementById("map-empty").style.display = "flex";
+    document.getElementById("map").style.display = "none";
+  }
+}
+
+/* ─────────────────────────────────────────────────────
+   DETECTED AUTOS LIST
+   ───────────────────────────────────────────────────── */
+function updateDetectedList() {
+  const list = document.getElementById("autos-list");
+  const ids = Object.keys(state.markers);
+
+  if (ids.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <div class="eicon">🚛</div>
+        <p>No active autos detected</p>
+        <span>Waiting for drivers to go live</span>
+      </div>`;
+    return;
+  }
+
+  list.innerHTML = ids.map(id => {
+    const v   = state.vehicles[id] || {};
+    const loc = state.locations[id] || {};
+    const spd = (loc.speed || 0).toFixed(1);
+    return `
+      <div class="auto-item">
+        <div class="auto-avatar">🛺</div>
+        <div class="auto-info">
+          <div class="auto-id">${id}</div>
+          <div class="auto-driver">${v.driverName || "Driver"}</div>
+        </div>
+        <div class="auto-meta">
+          <div class="auto-speed">${spd} km/h</div>
+          <div class="auto-status">
+            <span class="live-dot"></span> Active
+          </div>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+/* ─────────────────────────────────────────────────────
+   ALERTS
+   ───────────────────────────────────────────────────── */
+const alertDebounce = {};
+
+function addAlert(type, msg) {
+  const key = type + msg;
+  if (alertDebounce[key] && Date.now() - alertDebounce[key] < 10000) return;
+  alertDebounce[key] = Date.now();
+
+  state.alerts.unshift({ type, msg, time: new Date() });
+  if (state.alerts.length > 20) state.alerts.pop();
+  renderAlerts();
+
+  // Show toast
+  showToast(type === "enter" ? "✅" : type === "exit" ? "🔴" : "⚠️", msg);
+}
+
+function renderAlerts() {
+  const list = document.getElementById("alerts-list");
+  if (state.alerts.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <div class="eicon">🔕</div>
+        <p>No active alerts</p>
+        <span>Alerts will appear when drivers go live</span>
+      </div>`;
+    return;
+  }
+  list.innerHTML = state.alerts.slice(0, 8).map(a => `
+    <div class="alert-item">
+      <div class="alert-dot ${a.type}"></div>
+      <div>
+        <div class="alert-msg">${a.msg}</div>
+        <div class="alert-time">${formatTime(a.time)}</div>
+      </div>
+    </div>`).join("");
+}
+
+function clearAlerts() {
+  state.alerts = [];
+  renderAlerts();
+}
+
+function formatTime(d) {
+  return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+/* ─────────────────────────────────────────────────────
+   TOAST
+   ───────────────────────────────────────────────────── */
+let toastTimeout;
+function showToast(icon, msg) {
+  const t = document.getElementById("toast");
+  document.getElementById("toast-icon").textContent = icon;
+  document.getElementById("toast-msg").textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => t.classList.remove("show"), 3500);
+}
+
+/* ─────────────────────────────────────────────────────
+   GO LIVE — GPS tracking on driver's device
+   ───────────────────────────────────────────────────── */
+async function toggleLive() {
+  if (state.isLive) {
+    await stopLive();
+  } else {
+    await startLive();
+  }
+}
+
+async function startLive() {
+  const autoId   = document.getElementById("inp-autoid").value.trim();
+  const driverName = document.getElementById("inp-name").value.trim();
+  const phone    = document.getElementById("inp-phone").value.trim();
+
+  if (!autoId || !driverName) {
+    showToast("⚠️", "Please enter Auto ID and Driver Name");
+    return;
+  }
+
+  if (!navigator.geolocation) {
+    showToast("❌", "GPS not supported on this device");
+    return;
+  }
+
+  state.currentVehicleId = autoId;
+  state.tripStartTime    = new Date();
+
+  const btn = document.getElementById("go-live-btn");
+  btn.innerHTML = `<div class="btn-dot"></div> STOP – End Detection`;
+  btn.classList.add("tracking");
+
+  // Register vehicle in Firestore
+  if (db) {
+    await db.collection("vehicles").doc(autoId).set({
+      id: autoId, driverName, phone,
+      status: "idle",
+      registeredAt: firebase.firestore.FieldValue.serverTimestamp(),
+      lastSeen: firebase.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
+
+  // Start GPS watch — works over 4G/5G, any distance
+  state.watchId = navigator.geolocation.watchPosition(
+    (pos) => onGPSUpdate(pos),
+    (err) => {
+      console.error("GPS error:", err);
+      showToast("⚠️", "GPS error: " + err.message);
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 0,   // never use cached position
+    }
+  );
+
+  state.isLive = true;
+  setOnline(true);
+  showToast("✅", `${autoId} is now live — GPS active`);
+
+  // Auto-detect trip start
+  state.tripStarted = false;
+}
+
+async function onGPSUpdate(pos) {
+  const { latitude: lat, longitude: lng, speed, heading, accuracy } = pos.coords;
+  const speedKmh = speed != null ? speed * 3.6 : 0;
+  const id = state.currentVehicleId;
+
+  const locationData = {
+    lat, lng,
+    speed: parseFloat(speedKmh.toFixed(2)),
+    heading: heading || 0,
+    accuracy: accuracy || 0,
+    timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+  };
+
+  if (db) {
+    // Write current location
+    await db.collection("locations").doc(id).set(
+      { current: locationData },
+      { merge: true }
+    );
+
+    // Update vehicle status
+    const isMoving = speedKmh > 1.5;
+    await db.collection("vehicles").doc(id).update({
+      status: isMoving ? "running" : "idle",
+      lastSeen: firebase.firestore.FieldValue.serverTimestamp(),
+    });
+
+    // Auto trip start detection
+    if (isMoving && !state.tripStarted) {
+      state.tripStarted = true;
+      state.tripDocRef = db.collection("trips").doc();
+      await state.tripDocRef.set({
+        vehicleId: id,
+        startTime: firebase.firestore.FieldValue.serverTimestamp(),
+        endTime: null,
+        status: "active",
+        date: new Date().toISOString().split("T")[0],
+        avgSpeed: 0,
+        distance: 0,
+      });
+    }
+
+    // Auto trip end detection (stopped for 30+ seconds)
+    if (!isMoving && state.tripStarted) {
+      if (!state.stopTimer) {
+        state.stopTimer = setTimeout(async () => {
+          if (state.tripDocRef) {
+            await state.tripDocRef.update({
+              endTime: firebase.firestore.FieldValue.serverTimestamp(),
+              status: "completed",
+            });
+          }
+          state.tripStarted = false;
+          state.stopTimer = null;
+        }, 30000);
+      }
+    } else {
+      clearTimeout(state.stopTimer);
+      state.stopTimer = null;
+    }
+  } else {
+    // Demo mode: update state directly
+    state.locations[id] = locationData;
+    state.speedReadings[id] = speedKmh;
+    updateMarker(id, locationData);
+    recalcAverageSpeed();
+  }
+}
+
+async function stopLive() {
+  if (state.watchId != null) {
+    navigator.geolocation.clearWatch(state.watchId);
+    state.watchId = null;
+  }
+
+  const id = state.currentVehicleId;
+
+  if (db && id) {
+    await db.collection("vehicles").doc(id).update({
+      status: "offline",
+      lastSeen: firebase.firestore.FieldValue.serverTimestamp(),
+    });
+    // Close active trip
+    if (state.tripDocRef && state.tripStarted) {
+      await state.tripDocRef.update({
+        endTime: firebase.firestore.FieldValue.serverTimestamp(),
+        status: "completed",
+      });
+    }
+  }
+
+  state.isLive = false;
+  state.tripStarted = false;
+  clearTimeout(state.stopTimer);
+
+  const btn = document.getElementById("go-live-btn");
+  btn.innerHTML = `<div class="btn-dot"></div> GO LIVE – Start Detection`;
+  btn.classList.remove("tracking");
+
+  if (id) removeMarker(id);
+  delete state.speedReadings[id];
+  recalcAverageSpeed();
+  showToast("🔴", `${id} went offline`);
+}
+
+/* ─────────────────────────────────────────────────────
+   CONNECTION STATUS
+   ───────────────────────────────────────────────────── */
+function setOnline(online) {
+  const badge = document.getElementById("conn-badge");
+  const text  = document.getElementById("conn-text");
+  badge.classList.toggle("online", online);
+  text.textContent = online ? "Online" : "Offline";
+}
+
+// Monitor network connection
+window.addEventListener("online",  () => { setOnline(true);  showToast("✅", "Connection restored"); });
+window.addEventListener("offline", () => { setOnline(false); showToast("⚠️", "Connection lost"); });
+
+/* ─────────────────────────────────────────────────────
+   DEMO MODE — simulates 2 vehicles moving around campus
+   Used when Firebase is not yet configured
+   ───────────────────────────────────────────────────── */
+function runDemoMode() {
+  setOnline(true);
+  showToast("ℹ️", "Demo mode — configure Firebase for live data");
+
+  const demoVehicles = [
+    { id: "AUTO-001", name: "Rajesh Kumar",   phone: "9876543210" },
+    { id: "AUTO-002", name: "Priya Sharma",   phone: "9876543211" },
+  ];
+
+  // Register demo vehicles
+  demoVehicles.forEach(v => {
+    state.vehicles[v.id] = { driverName: v.name, phone: v.phone, status: "running" };
+  });
+
+  document.getElementById("total-autos").textContent = demoVehicles.length;
+
+  let angle = [0, Math.PI];
+  const radius = 0.003;
+
+  setInterval(() => {
+    demoVehicles.forEach((v, i) => {
+      angle[i] += 0.04;
+      const lat = CAMPUS.lat + Math.sin(angle[i]) * radius;
+      const lng = CAMPUS.lng + Math.cos(angle[i]) * radius;
+      const speed = 15 + Math.sin(angle[i] * 2) * 8 + Math.random() * 3;
+
+      state.locations[v.id] = { lat, lng, speed };
+      state.speedReadings[v.id] = speed;
+
+      updateMarker(v.id, { lat, lng, speed });
+    });
+
+    document.getElementById("running-autos").textContent = demoVehicles.length;
+    document.getElementById("active-count").textContent = demoVehicles.length + " Active";
+    document.getElementById("trips-today").textContent = Math.floor(Date.now() / 300000) % 20;
+    document.getElementById("trips-compare").textContent = "↑ 23% from yesterday";
+    recalcAverageSpeed();
+  }, 2000);
+}
+
+/* ─────────────────────────────────────────────────────
+   BOOT
+   ───────────────────────────────────────────────────── */
+window.addEventListener("DOMContentLoaded", () => {
+  initFirebase();
+});
+</script>
+</body>
+</html>
